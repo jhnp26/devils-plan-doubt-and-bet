@@ -1,0 +1,46 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>다우트 앤 벳</title><link rel="stylesheet" href="common.css">
+<style>.hand{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:12px 0;font-size:34px}.claim{font-size:28px;font-weight:800;text-align:center;margin:8px 0}
+.hist{font-size:13px}</style></head><body><main id="app"></main>
+<script>
+/* 다우트 앤 벳: 모두의 손패를 합쳐 어떤 색 카드가 몇 장 이상인지 점점 높여 부르다가, 못 믿겠으면 다우트 */
+const COL=['🔴','🔵','🟢','🟡'],CN=['빨강','파랑','초록','노랑'];
+const cl=c=>c?`${COL[c.c]} ${CN[c.c]} ${c.n}장 이상`:'';
+const GAME={key:'dp-doubt-bet',title:'다우트 <b>앤 벳</b>',sub:'데블스 플랜 시즌 2 메인 매치 팬메이드 · 2~8명',
+  defaults:{chips:3,hand:4},setup:[['chips','목숨(칩)',1,10],['hand','손패 장수',2,6]],
+  rules:['각자 빨강·파랑·초록·노랑 중 무작위 색 카드를 몇 장씩 몰래 받습니다.','차례대로 "모든 사람의 카드를 합치면 ○색이 n장 이상 있다"고 부릅니다.',
+    '앞사람보다 <b>장수를 더 많이</b> 부르거나, 같은 장수면 색 순서(🔴→🔵→🟢→🟡)상 뒤의 색으로만 올릴 수 있어요.','못 믿겠으면 <b>다우트</b>. 모두 공개해서 부른 말이 맞으면 다우트한 사람이, 틀리면 부른 사람이 칩 1개를 잃습니다.',
+    '칩을 잃은 사람이 다음 판을 시작합니다. 칩이 0개면 탈락, 마지막 한 명이 우승.'],
+  start(){S.players.forEach(p=>p.chips=S.cfg.chips);S.round=1;S.starter=0;this.newRound()},
+  alive(){return S.players.map((p,i)=>i).filter(i=>S.players[i].chips>0)},
+  nextAlive(i){do i=(i+1)%S.players.length;while(S.players[i].chips<=0);return i},
+  newRound(){const al=this.alive();if(al.length<2)return go('end');
+    S.players.forEach(p=>p.cards=p.chips>0?Array.from({length:S.cfg.hand},()=>Math.random()*4|0).sort():[]);
+    S.claim=null;S.hist=[];S.res=null;S.turn=S.players[S.starter].chips>0?S.starter:this.nextAlive(S.starter);go('pass')},
+  total(){return S.players.reduce((a,p)=>a+p.cards.length,0)},
+  view(){const L=`${S.round}번째 판 · 전체 카드 ${this.total()}장`,p=S.players[S.turn];
+    if(S.screen==='pass')return passView(S.turn,L+(S.claim?` · 지금: ${cl(S.claim)}`:''),'내 카드 보기','pick')+this.board();
+    if(S.screen==='pick'){const mn=S.claim?S.claim.n:1;return `<div class="card"><p class="mute">${L}</p><h2>${nm(S.turn)}의 카드</h2><div class="hand">${p.cards.map(c=>COL[c]).join(' ')}</div>
+      <p class="mute">지금 부른 말</p><div class="claim">${S.claim?`${nm(S.claim.by)}: ${cl(S.claim)}`:'아직 없음 (첫 차례)'}</div>
+      ${S.hist.length>1?`<p class="mute hist">${S.hist.slice(0,-1).map(h=>`${nm(h.by)} ${cl(h)}`).join(' → ')}</p>`:''}
+      <div class="row"><span>올려 부를 장수</span><select id="cnt">${Array.from({length:this.total()-mn+1},(_,k)=>mn+k).map(n=>`<option ${n===mn+(S.claim?0:0)?'selected':''}>${n}</option>`).join('')}</select></div>
+      <div class="grid">${COL.map((c,i)=>`<button data-act="raise" data-c="${i}">${c} ${CN[i]}</button>`).join('')}</div>
+      ${S.claim?`<button class="wide" data-act="doubt">다우트!</button>`:''}</div>`}
+    if(S.screen==='res'){const r=S.res;return `<div class="card"><p class="mute">${L}</p><div class="big">${nm(r.loser)} 칩 −1</div>
+      <p class="c">${nm(r.doubter)}님이 ${nm(S.claim.by)}님의 "${cl(S.claim)}"에 다우트 → 실제 ${COL[S.claim.c]} <b>${r.actual}장</b> (${r.actual>=S.claim.n?'부른 말이 맞음':'부른 말이 틀림'})</p>
+      <ul class="res">${S.players.map((q,i)=>q.cards.length?`<li class="${i===r.loser?'dup':''}"><span>${nm(i)}</span><b>${q.cards.map(c=>COL[c]).join('')}</b></li>`:'').join('')}</ul>
+      <button class="wide" data-act="next">${this.alive().length<2?'최종 결과':'다음 판'}</button></div>`+this.board()}
+    if(S.screen==='end'){const al=this.alive();return `<div class="card c"><p class="mute">최종 결과</p><div class="big">🏆 ${al.map(nm).join(', ')}</div><button class="wide" data-act="again">같은 멤버로 다시</button></div>`+this.board()}
+  },
+  board(){return scoreboard('남은 칩',p=>p.chips,p=>p.chips?'●'.repeat(p.chips):'탈락')},
+  act(a,d){
+    if(a==='pick')return go('pick');
+    if(a==='raise'){const n=+$('#cnt').value,c=+d.c,k=S.claim;
+      if(k&&!(n>k.n||(n===k.n&&c>k.c))){msg='앞사람보다 높게 불러야 해요 (장수를 늘리거나, 같은 장수면 뒤 색으로).';return render()}
+      S.claim={n,c,by:S.turn};S.hist.push(S.claim);S.turn=this.nextAlive(S.turn);return go('pass')}
+    if(a==='doubt'){const k=S.claim,actual=S.players.reduce((s,p)=>s+p.cards.filter(x=>x===k.c).length,0),loser=actual>=k.n?S.turn:k.by;
+      S.players[loser].chips--;S.res={doubter:S.turn,actual,loser};S.starter=loser;return go('res')}
+    if(a==='next'){S.round++;return this.newRound()}
+    if(a==='again')return this.start();
+  }};
+</script><script src="base.js"></script></body></html>
